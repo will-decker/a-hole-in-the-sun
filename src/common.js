@@ -1,4 +1,7 @@
 import * as T from 'three'
+// Shared angular extent for the solar disc and its screen-space shafts.
+export const sunRadius = 0.154
+export const deckHeight = 0.40
 export const V = T.Vector3,
   tau = 2 * Math.PI,
   mix = (a, b, t) => a + (b - a) * t,
@@ -89,9 +92,9 @@ vec3 air(){
 vec3 extinction(vec3 base, vec3 p,float k){
   float d=distance(cameraPosition,p);
   float f=.0014+.024*mist*mist+.0018*(1.-sunset);
-  float vapor=exp(-max(0.,p.y)*.55)*smoothstep(9.,65.,d);
+  float vapor=exp(-max(0.,p.y)*.44)*smoothstep(14.,69.,d);
   vec3 haze=mix(air(),climate(vec3(.92,.938,.95),vec3(1.,.762,.546)),vapor*.55);
-  return mix(haze,base,exp(-k*(f*d+vapor*(1.12+mist))));
+  return mix(haze,base,exp(-k*(f*d+vapor*(1.37+mist))));
 }
 `
 export const material = (vertexShader, fragmentShader, opts = {}) =>

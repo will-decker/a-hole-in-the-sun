@@ -111,7 +111,7 @@ function flybyGeometry() {
 // xy is measured on the z=-12 focal plane. This lets the flock occupy a
 // substantial depth without distorting its circular projection at totality.
 const wing = `
-uniform float clock,split,front,ribbon,dive;
+uniform float clock,split,front,dive;
 attribute vec4 trajectory;
 attribute vec4 direction;
 attribute float swing;
@@ -141,17 +141,11 @@ void main(){
   vec2 dir=vec2(.924,.382),away=vec2(-dir.y,dir.x);
   float h=dot(p.xy,away);
   float along=dot(p.xy,dir);
-  // The traveling cut raises two curling banks. The outermost birds shed
-  // into a tapering streamer as the wake reaches the far side of the disc.
+  // The traveling cut raises two curling banks.
   float gate=split*(1.-smoothstep(front-2.5,front+1.8,along));
   float force=(2.*smoothstep(-.32,.32,h)-1.)*gate*exp(-.135*abs(h))*(.561+.49*phase.z+.27*pulse);
   p.xy+=away*force;
   p.xy+=gate*.045*vec2(-p.y,p.x);
-  float stream=ribbon*smoothstep(.0,5.,along)*(1.-smoothstep(1.2,5.2,abs(h)));
-  float jet=stream*pow(phase.w,2.2);
-  float fan=smoothstep(.041,.23,jet);
-  p.xy+=dir*jet*44.+away*(jet*2.98*sin(.48*along+clock+seed*.49)-fan*(force+h*.74));
-  p.z+=min(3.,jet*5.);
   // As the camera crosses the rear ranks the two banks turn around
   // the optical axis. Keep a continuous open lane between the wings.
   if(dive>.0){
@@ -162,7 +156,7 @@ void main(){
     p.xy=rot(dive*(.13+.024*p.z)*range)*p.xy;
   }
   p.z=clamp(p.z,-9.1,8.);
-  float size=(1.24+phase.z*.369-.234*part)*mix(1.,.435,edge)*mix(1.,.6,fan);
+  float size=(1.24+phase.z*.369-.234*part)*mix(1.,.435,edge);
   float k=(55.-p.z)/55.;
   p.xy=vec2(0.,2.5)+(p.xy+vec2(0.,9.41))*k;
   p.z-=12.;
@@ -172,7 +166,6 @@ void main(){
   // The beak follows the flight vector. Bodies roll into the turn.
   vec3 travel=direction.xyz;
   travel.xy+=.18*vec2(cos(seed),sin(seed))+.53*force*away;
-  travel=mix(travel,vec3(dir.x,dir.y+.18*pulse,.21*cos(seed))*6.,fan);
   travel.y=clamp(travel.y,-1.55*length(travel.xz),1.55*length(travel.xz));
   vec3 F=normalize(travel+vec3(.0004,.0003,.0005));
   vec3 S=normalize(cross(F,vec3(0.,1.,0.)));
@@ -236,7 +229,6 @@ export function flock(scene, geometry) {
     dive: { value: 0 },
     split: { value: 0 },
     front: { value: 12 },
-    ribbon: { value: 0 },
     flyby: { value: 0 },
   })
   const geo = geometry.clone()
@@ -265,10 +257,35 @@ export function flock(scene, geometry) {
   close.frustumCulled = false
   close.visible = false
   scene.add(close)
+  // Trigger only after a real stroke through the disc, not a click.
   return {
-    stroke: sim.stroke,
-    release: sim.release,
-    reset: sim.reset,
+    // The dive uses a separate shader and denser geometry. Prepare a
+    // single instance after first paint so the transition needn't compile it.
+    prepareDive(renderer, camera) {
+      const previous = renderer.getRenderTarget()
+      const buffer = new T.WebGLRenderTarget(2, 2, { samples: 4 })
+      const visible = close.visible
+      try {
+        close.visible = true
+        close.count = 1
+        renderer.setRenderTarget(buffer)
+        renderer.render(close, camera)
+      } finally {
+        close.count = count
+        close.visible = visible
+        renderer.setRenderTarget(previous)
+        buffer.dispose()
+      }
+    },
+    stroke(x, y, first, hover) {
+      sim.stroke(x, y, first, hover)
+    },
+    release() {
+      sim.release()
+    },
+    reset(...args) {
+      sim.reset(...args)
+    },
     get hover() {
       return sim.hover
     },
@@ -281,7 +298,6 @@ export function flock(scene, geometry) {
       uni.dive.value = s.dive || 0
       uni.split.value = s.split
       uni.front.value = s.front
-      uni.ribbon.value = s.ribbon
       // Select by the rail camera's distance from the flock plane. Portrait
       // cuts are separate shots. Compile this variant on the 5.4s warmup.
       const near =

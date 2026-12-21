@@ -46,7 +46,7 @@ void main(){
    N.yz=turn(-side*bend)*N.yz;
  #endif
  #ifdef TAIL
-   float t=smoothstep(.132,.3,-p.x);
+   float t=smoothstep(.193,.307,-p.x);
    p.z*=1.+.12*t*sin(beatTime-.7);
    p.y+=.014*t*cos(beatTime-.3);
  #endif
@@ -161,6 +161,11 @@ void main(){
  vec3 L=keyDir,H=normalize(V+L);
  vec3 R=reflect(-V,N);
  float visibility=sunVisibility(N);
+ #ifdef TAIL
+   // Diffuse sky fill between the overlapping coverts and tail fan.
+   float overlap=smoothstep(.176,.222,-local.x)*(1.-smoothstep(.234,.283,-local.x));
+   visibility=mix(visibility,1.,.57*overlap);
+ #endif
  float nv=sat(dot(N,V)),nl=dot(N,L);
  float rim=pow(1.-nv,3.1);
  float sky=sat(.47+.53*N.y);
@@ -188,6 +193,9 @@ void main(){
    float comb=sin(6.283185*(f+noise.g*.243));
    float fibers=(.53*comb+.84*(noise.g-.5)+.43*sin(2.82*f))*fade;
    float shaft=(1.-smoothstep(.006,.024+fwidth(u),a))*valid*sat(1.-v*.99);
+   #ifdef TAIL
+     shaft*=1.-.72*overlap;
+   #endif
    float contour=(.52+.48*smoothstep(0.,.76,v))*(1.-.25*smoothstep(.73,.992,a));
    float sheen=pow(sat(dot(N,normalize(vec3(.15,1.,.61)))),4.)*.64+sky*.23+.08;
    float shine=sat((.18+.7*sky+.47*light+.42*rim)*(.83+.17*sin(v*3.15)));

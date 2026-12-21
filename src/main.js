@@ -110,7 +110,6 @@ function portraitView(dt) {
     movie: null,
     clock: now,
     split: 0,
-    ribbon: 0,
     front: 13,
     flight: 45,
   }
@@ -182,7 +181,6 @@ function live(dt) {
   const reveal = slash(elapsed)
   if (!auto) {
     const fade = 1 - smooth(0, 0.65, now - interrupted)
-    reveal.ribbon = (priorSlash?.ribbon || 0) * fade
     reveal.split = (priorSlash?.split || 0) * fade
     if (priorSlash) reveal.front = priorSlash.front
   }
@@ -310,6 +308,15 @@ function mark(e, first, hover = false) {
   if (!ray.ray.intersectPlane(plane, point)) return
   let dx = point.x,
     dy = point.y - 11.91
+  // A sweep across the disc sends the nearby birds past the viewer.
+  // Reuse the opening flight and keep single taps reserved for the dive.
+  const finger = fingers.get(e.pointerId)
+  if (!hover && !first && finger && !finger.tap && !finger.orbit && !finger.swept &&
+      !sideKey && !goal.side && Math.abs(goal.yaw) < .18 && goal.zoom < 1.25 &&
+      Math.hypot(dx, dy) < 10) {
+    if (fly > 4.6) fly = .23
+    finger.swept = true
+  }
   birds.stroke(clamp(dx, -20, 20), clamp(dy, -20, 20), first, hover)
 }
 function controls() {
@@ -546,6 +553,20 @@ function loadDetail() {
       const action = requested
       cancelRequest()
       action?.()
+      if (!manual && !action && !location.hash) {
+        // Warm the macro shaders and upload the full bird after first paint.
+        // Use a separate camera so a pointer hit test never sees the macro lens.
+        const prepare = () => {
+          if (movie !== null || following || fingers.size) return
+          const shot = score(5.5), preview = camera.clone()
+          frame(preview, shot)
+          pose(shot)
+          pose.shadow(renderer)
+          tide.preparePortrait(renderer, scene, preview)
+        }
+        if (window.requestIdleCallback) window.requestIdleCallback(prepare, { timeout: 1200 })
+        else setTimeout(prepare, 400)
+      }
     })
     .catch((error) => {
       console.error(error)
@@ -607,6 +628,11 @@ async function start() {
   } else requestAnimationFrame(animate)
   body.dataset.ready = ''
   if (!detailed) loadDetail()
+  if (!manual) {
+    const warmDive = () => birds.prepareDive(renderer, camera)
+    if (window.requestIdleCallback) window.requestIdleCallback(warmDive, { timeout: 900 })
+    else setTimeout(warmDive, 260)
+  }
 }
 start().catch((e) => {
   console.error(e)

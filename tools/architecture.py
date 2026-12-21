@@ -166,9 +166,14 @@ def extrude(name, profile, transform, bevel, segments=1):
     part(name, points, polygons, bevel, segments)
 
 
-# Slightly truncated at the crown for the top landing of the form.
-extrude('Buttress', [(8.6,-.6), (15.5,-.6), (11.50,5.4), (11.20,5.4)],
-        lambda x,y,k: (x,y,1.15+1.4*k), .032, 2)
+# Splayed outer wall, tapered sunward cheek and recessed inner seat.
+# The ridge stays close to the bearing where the ring enters the water.
+foot=[(6.08,-.6,.72),(15.74,-.6,.86),(15.74,-.6,1.72),
+      (11.72,-.6,2.16),(11.59,-.6,2.16),(10.48,-.6,1.34),(6.08,-.6,1.12)]
+crown=[(11.15,5.22,.86),(11.83,5.22,.86),(11.83,5.22,1.72),
+       (11.51,5.22,2.16),(11.38,5.22,2.16),(11.24,5.22,1.34),(11.15,5.22,1.12)]
+part('Buttress',foot+crown,[list(range(7)),list(range(7,14))]+
+     [[i,(i+1)%7,7+(i+1)%7,7+i] for i in range(7)],.032,2)
 extrude('Slab', [(-.925,1), (.925,1), (.925,-1), (-.925,-1)],
         lambda x,z,k: (x,-.48*k,z), .021, 2)
 

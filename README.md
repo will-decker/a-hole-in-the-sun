@@ -6,11 +6,11 @@
 
 Drag through the eclipse to let the sunlight in. Wait for the birds to close the gap, then click or tap the center. Look for the shape of the opening in the eye.
 
-Built by Will Decker with GPT-6.3 Astra for Astra Worlds. Three.js renders the scene in WebGL 2. Python scripts in Blender generate the meshes, including the individual feathers. The browser animates the wings and draws the reflection in the iris.
+Built by Will Decker with GPT-6.3 Astra and later refined for Astra Worlds. Three.js renders the scene in WebGL 2. Python scripts in Blender generate the meshes, including the individual feathers. The browser animates the wings and draws the reflection in the iris.
 
 | The reflection | The wingbeat |
 | --- | --- |
-| ![The eclipse in the starling’s iris](docs/Iris.jpg) | ![A starling in flight](docs/Starling.jpg) |
+| ![The eclipse in the starling’s iris](docs/Iris.jpg) | ![Overlapping tail coverts and flight feathers](docs/Overhead.jpg) |
 
 ## Explore the scene
 
@@ -32,6 +32,8 @@ npm run dev
 Run `npm run build` to create the static site in `dist/` and a standalone **A Hole in the Sun - Eye Cut.html** that works offline. Serve the contents of `dist/` at the root of your domain. The hosted build preloads the basin and flock, then streams the detailed bird as losslessly compressed geometry. An early tap waits for the model. The offline version embeds all four models.
 
 ## Inside the project
+
+![The pullback from the eye](docs/Starling.jpg)
 
 - [Flock simulation](src/murmuration.js) and [rendering](src/flock.js) handle 6,144 birds. The [gesture track](src/gesture.js) feeds the same simulation during the reel.
 - [Starling](src/starling.js) contains the shoulder bend, feather shading and procedural iris. [Camera](src/camera.js) controls the cut from the sun to the eye.

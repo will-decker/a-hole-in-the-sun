@@ -383,25 +383,103 @@ for side in [-1,1]:
               [.00019,.00067,.0005,.0001],'523424')
 # Rectrices. Thin cupped tail vanes in a shallow fan, lighter edges,
 # transverse curve and a slight split in a few wind-worn tips.
+fan_colors=[]
 for index in range(12):
     q=(index-5.5)/5.5
-    begin=V((-.145,.026*q,-.038-.003*abs(q)))
-    end=V((-.309+.014*abs(q)**1.5+rnd(-.001,.001),.055*q,-.051-.015*abs(q)))
+    begin=V((-.145,.013*q,-.038-.002*q*q))
+    end=V((-.309+.014*abs(q)**1.5+rnd(-.001,.001),.055*q,-.051-.009*q*q))
     delta=end-begin
     color=rng.choice(['241F27','21212B','29262C','231F26'])
+    fan_colors.append(color)
     z=len(tail.v);n=9;m=24
     for i in range(m):
         t=i/(m-1);pivot=begin+delta*t
-        pivot.z+=.0032*sin(t*pi)
+        pivot.z+=.0016*sin(t*pi)
+        pivot.y-=.006*q*(1-step((t-.29)/.41))
         w=(.0095+.002*sin(t*pi))*(.28+.72*step(t/.22))*(1-.96*step((t-.898)/.102))
         for j in range(n):
             k=(j/(n-1)-.5)*2
             nick=.0011 if j in (0,n-1) and i in (13+index%4,18-index%3) else 0
-            p=pivot+V((.0009*k*q,k*w-k*nick,-.0015*k*k+.0016*q*k+.00036*exp(-24*k*k)))
+            p=pivot+V((.0009*k*q,k*w-k*nick,-.00085*k*k-.0015*q*k+.00036*exp(-24*k*k)))
             c=mix(color,'896549',.32*(abs(k)**5+step((t-.924)/.076)))
             if j==4:c=mix(c,'584339',.37)
+            # Keep the long shafts nearly straight under the shorter coverts.
+            root=1-step((t-.27)/.31)
+            c=mix(c,'202531',.66*root)
             tail.vertex(p,c,j/(n-1),t)
     tail.grid(z,n,m,False,False,False)
+# Upper and lower tail coverts. Continue the mantle over the rounded
+# pygostyle, splaying onto the bases of the rectrices. Use the tail mesh
+# so the free ends follow the fan without a second draw call.
+def tail_coverts():
+    rng=Random(1229)
+    for side in (1,-1):
+        # Stagger the smaller feathers across the long shafts; tuck
+        # outer tips closer to the flanks for a gently scalloped outline.
+        for row,(end,span,count) in enumerate([(243,38,11),(230,35,10),(216,31,9),(203,28,8)]):
+            for j in range(count):
+                q=(2*j+1-count)/count
+                ink=fan_colors[round((q+1)*5.5)]
+                tip=-end+10*q*q+rng.uniform(-4,4)
+                root=tip+51-5*q*q
+                offset=len(tail.v)
+                shade=rng.choice(['282739','222737','202D37','30253A','232633'])
+                width=span/count*rng.uniform(1.34,1.64)
+                glow=rng.uniform(.84,1.14)
+                bend=rng.uniform(-1,1)
+                for t,w in [(0,.19),(.23,.74),(.46,1),(.66,.98),(.82,.77),(.94,.40),(1,.025)]:
+                    x=root+(tip-root)*t
+                    fade=step((-x-202)/45)
+                    shaft=q*span*(.52+.48*t)+bend*sin(pi*t)
+                    for k in (-1,-.46,0,.46,1):
+                        y=shaft+k*w*width
+                        # Roll off the flanks into the fan. Each vane meets
+                        # the rectrices at its own lateral position and depth.
+                        crown,keel,r=profile(max(x,-217))
+                        skin=(crown+keel)/2+side*(crown-keel)*.5*sqrt(max(0,1-(y/r)**2))
+                        d=(-x-145)/164
+                        lane=min(1.14,abs(y)/(13+42*d))
+                        fan=-38-13*d+1.6*sin(pi*d)-(2+7*d)*lane**2
+                        bridge=fan+side*(1.45+max(0,x+242)*(.27 if side==1 else .13)*(1-.55*lane**2))
+                        z=bridge+side*max(0,side*(skin-bridge))*step((x+220)/19)
+                        z+=side*(-3.6+step(t/.62)*4.55+row*.48-.74*k*k*w+.26*sin(pi*t))
+                        color=tint(shade,glow*(.57+.66*t)*(.67+.33*(1-k*k)))
+                        outer=mix(ink,'896549',.22*abs(k)**5)
+                        if k==0:outer=mix(outer,'584339',.29)
+                        color=mix(color,outer,fade)
+                        u=k*(1-.44*fade)
+                        v=t*(.96-.50*step((2.2-row)/2))
+                        tail.vertex(V((x,y,z))*.001,color,(u+1)*.5,v)
+                tail.grid(offset,5,7,False,side<0,False)
+    # Lateral coverts sweep from the body onto the two outer rectrices.
+    # Curl the vanes around the thin edge, with offset tips above and below.
+    for flank in (-1,1):
+        for row in range(3):
+            for j in range(5):
+                angle=(j-2)*.48+rng.uniform(-.09,.09)
+                tip=-235+row*14+abs(j-2)*3+rng.uniform(-4,4)
+                root=tip+54+rng.uniform(-3,3)
+                offset=len(tail.v)
+                shade=rng.choice(['282638','262636','1D3335','252F3C'])
+                for t,width in [(0,.25),(.22,.74),(.45,1),(.65,.95),(.82,.78),(.94,.42),(1,.035)]:
+                    x=root+(tip-root)*t
+                    d=(-x-145)/164
+                    crown,keel,r=profile(max(x,-217))
+                    for k in (-1,-.5,0,.5,1):
+                        a=angle+.38*k*width
+                        # Start buried, then lift just past the contour plumage.
+                        lift=step(t/.57)*4.6-2.5-.85*k*k*width
+                        y=(r+lift)*cos(a)
+                        z=(crown+keel)*.5+((crown-keel)*.5+lift)*sin(a)
+                        wrap=step((-x-170)/33)
+                        edge=13+42*d-6*(1-step((d-.29)/.41))+10
+                        y+=wrap*(edge+lift-7*(1-cos(a))-5*step((t-.73)/.27)-y)
+                        z+=wrap*(-38-13*d+1.6*sin(pi*d)-2-7*d+(3.6+row+lift-2.1*step((t-.75)/.25))*sin(a)-z)
+                        color=mix(shade,'302938',step((-x-202)/32))
+                        color=mix(color,'926E50',.12*abs(k)**5+.07*t**6)
+                        tail.vertex(V((x,flank*y,z))*.001,color,(k+1)*.5,t*.88)
+                tail.grid(offset,5,7,False,flank<0,False)
+tail_coverts()
 # Digitigrade legs are retracted against the body. A few residual scales
 # can be seen just behind the belly and above the claw hooks.
 for s in (-1,1):

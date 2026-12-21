@@ -18,7 +18,6 @@ export function slash(t) {
   return {
     split: smooth(0.49, 0.91, t) * (1 - smooth(4.76, 6.14, t)),
     front: mix(-12, 13, smooth(0.48, 1.21, t)),
-    ribbon: smooth(0.74, 1.89, t) * (1 - smooth(2.14, 4.13, t)),
     flight: t,
   }
 }
@@ -143,7 +142,6 @@ export function score(t) {
     cam,
     front: t < 6 ? s.front : 13,
     split: 2.24 * smooth(1.99, 3.41, t) * (1 - smooth(3.58, 4.23, t)) + glint * 2.43,
-    ribbon: 0.88 * glint,
     mode: t >= 7.11 && t < 7.85 ? 2 : t >= 7.85 && t < 8.46 ? 1 : 0,
     sunset: 1 - smooth(7.98, 8.47, t) + smooth(9.15, 10.86, t),
     mist: 0.09 + 0.76 * (smooth(7.9, 8.56, t) - smooth(9.11, 10.94, t)),

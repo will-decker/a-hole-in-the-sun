@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { material, random, tau } from './common.js'
+import { material, random, tau, sunRadius } from './common.js'
 const skyVertex = `
 varying vec3 v;
 void main(){
@@ -12,7 +12,7 @@ void main(){
   vec3 d=normalize(v);
   float e=max(0.,d.y),a=length(d-sun);
   float warm=sunset*sunset;
-  float radius=mix(.067,.154+min(1.,cut)*.018,sunset);
+  const float radius=${sunRadius};
   float apron=exp(-max(0.,a-radius)*5.7);
   float haze=exp(-3.3*a);
   float lit=smoothstep(.018,.15,e);
@@ -45,13 +45,13 @@ void main(){
   amber+=vec3(.087,.049,.017)*exp(-sq((e-.31)/.155));
   amber+=vec3(.094,.083,.051)*exp(-sq((d.x-.392)/.38)-sq((e-.298)/.216));
   vec3 c=climate(clearDay,amber);
-  vec3 shade=climate(vec3(.502,.568,.633),vec3(.506,.237,.189)+vec3(.67,.21,.041)*haze);
+  vec3 shade=climate(vec3(.502,.568,.633),vec3(.433,.226,.226)+vec3(.65,.21,.047)*haze);
   float depthShade=smoothstep(.038,.269,y);
-  float coverage=cloud*cloudWeight*(.604+.25*mist);
+  float coverage=cloud*cloudWeight*(.62+.20*mist);
   c=mix(c,shade,coverage*(.49+.48*depthShade));
-  vec3 rim=climate(vec3(.134,.14,.148),vec3(.337,.201,.067));
+  vec3 rim=climate(vec3(.134,.14,.148),vec3(.386,.236,.091));
   float silver=glint*(.25+.83*backlit)+cloud*(backlit-.32)*.54;
-  c+=rim*cloudWeight*silver*(.68+.79*haze);
+  c+=rim*cloudWeight*silver*(.72+.79*haze);
   // The lower deck fans out toward the horizon in thinner, longer bands.
   vec2 shelfUV=d.xz/(.145+e)*vec2(.238,.672)+vec2(.511,.061)+lowWind;
   vec4 lo=field(shelfUV);
@@ -67,7 +67,7 @@ void main(){
   c+=rim*band*margin*(.17+.23*surf.a)+rim*band*fringe*.91;
   // Fine suspended water above the tide catches the last apricot light.
   c+=climate(vec3(.085),vec3(.088,.038,.013))*apron*(.74+.28*cut);
-  c+=vec3(.111,.041,.008)*exp(-max(0.,a-radius)*22.)*(.34+.27*cut)*warm;
+  c+=vec3(.111,.041,.008)*exp(-max(0.,a-radius)*22.)*(.34+.39*cut)*warm;
   // Broken, grazing light above the solar limb, masked by the same
   // drifting upper wind. Anchor the rays to the sun as the viewer moves.
   vec3 crossSky=normalize(cross(sun,vec3(0.,1.,0.)));
@@ -120,17 +120,17 @@ export function landscape(scene) {
       float relief=field(st*.132).a;
       float flakes=field(st*.452+relief*.042).r;
       float key=sat(dot(N,normalize(vec3(-sign(w.x),.37,-.72)))*.69+.35*relief+.09*flakes);
-      float haze=exp(-(.0049+.019*mist+.002*(1.-sunset))*distance(cameraPosition,w));
+      float haze=exp(-(.00412+.019*mist+.002*(1.-sunset))*distance(cameraPosition,w));
       float gradient=.24+.76*smoothstep(-.04,.94,summit);
-      vec3 base=climate(vec3(.185,.239,.292),vec3(.223,.088,.089));
+      vec3 base=climate(vec3(.185,.239,.292),vec3(.141,.069,.090));
       base+=climate(vec3(.31,.33,.372),vec3(.532,.255,.123))*gradient*
-       (.19*relief+.09*flakes+key*(.57+.3*relief));
+       (.15*relief+.08*flakes+key*(.43+.62*relief));
       float low=exp(-max(w.y,0.)*.342);
       vec3 vapor=air()+climate(vec3(.153),vec3(.071,.157,.135))*low;
       float fog=field(vec2(w.x*.016+w.z*.019+clock*.0014,w.y*.071)).a;
-      float veil=sat((1.-smoothstep(.0,.76,summit))*(.25+.65*fog));
+      float veil=sat((1.-smoothstep(.0,.76,summit))*(.36+.88*fog));
       vec3 c=mix(vapor,base,haze*1.17*(1.-.43*low)*(1.-veil));
-      c+=climate(vec3(.061,.063,.073),vec3(.087,.069,.042))*veil;
+      c+=climate(vec3(.061,.063,.073),vec3(.115,.083,.066))*veil;
 
       if(mode>.5)c=vec3(.8,.784,.758)-haze*.59*(1.-.49*key);
       if(mode>1.5)c=vec3(.132,.15,.175)-haze*.148;
@@ -165,9 +165,9 @@ export function landscape(scene) {
       const h = Math.max(
         0.46,
         0.52 +
-          layer * 1.51 +
-          coast * (3.6 + layer * 3.1) +
-          (noise[i % n] + 0.7) * (0.32 + coast * 0.427),
+          layer * 1.48 +
+          coast * (3.6 + layer * 3.19) +
+          (noise[i % n] + 0.7) * (0.36 + coast * 0.56),
       )
       for (let k = 0; k <= bands; k++) {
         const v = k / bands,
@@ -183,7 +183,8 @@ export function landscape(scene) {
             ? -4
             : Math.max(
                 0.08,
-                h * Math.pow(v, 1.15) +
+                // Fixed rock outcrops break up the silhouette without more vertices.
+                (h + .46 * coast * (noise[(i + 47) % n] - noise[(i + 42) % n])) * Math.pow(v, 1.15) +
                   v *
                     (1 - v) *
                     (noise[(i + 3 * k) % n] * 1.74 + 0.87 * Math.sin(372 * angle + k * 1.64)),

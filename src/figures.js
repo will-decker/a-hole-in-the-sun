@@ -1,6 +1,6 @@
 import { starling } from './starling.js'
 import * as T from 'three'
-import { material, smooth } from './common.js'
+import { material, deckHeight } from './common.js'
 const litV = `
 varying vec3 w,n,pigment;
 uniform float clock;
@@ -37,7 +37,7 @@ void main(){
    c+=glint*lapel*.032*cloth.b;
 
    c+=glint*(.25*key*rim+.17*rim*back);
-   c*=.69+.31*smoothstep(.18,.4,w.y);
+   c*=.69+.31*smoothstep(${deckHeight},${deckHeight}+.22,w.y);
  #else
    c+=glint*(.211*key*key+.295*rim)*(.41+.59*back);
    c+=vec3(.051,.063,.087)*max(0.,N.y);
@@ -51,14 +51,14 @@ export function figures(scene, kit) {
   const clothing = material(litV, litF, { vertexColors: true, defines: { COAT: 1 } })
   const o = new T.Mesh(kit.Observer.geometry, clothing)
   o.name = 'Watcher'
-  o.position.set(0, 0.18, 12)
+  o.position.set(0, deckHeight, 12)
   scene.add(o)
   let specialist
   const plumage = material(litV, litF, { vertexColors: true }),
     heroes = []
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 4; i++) {
     const g = new T.Group()
-    if (i !== 4)
+    if (i !== 3)
       for (const name of ['Bird', 'WingL', 'WingR']) g.add(new T.Mesh(kit[name].geometry, plumage))
     scene.add(g)
     heroes.push(g)
@@ -71,42 +71,42 @@ export function figures(scene, kit) {
   function pose(s) {
     const t = s.flight
     clothing.wireframe = plumage.wireframe = s.mode === 2
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       const g = heroes[i]
       const dt = t - 1.48
       const [x, y, z, v, scale, roll, flap] = [
-        [-2.19, 4.36, 37.45, 5.85, 1.88, 0.24, 1.078],
-        [-6.785, 5.942, 24.3, 9.34, 2.32, 0.19, 0.88],
-        [5.35, 4.16, 29.4, 8.67, 2.29, 0.28, 0.99],
-        [0.1, 9.6, 0.9, 12.6, 1.91, 0.22, 0.92],
+        [-2.19, 4.70, 37.45, 5.85, 1.68, 0.24, 1.078],
+        [-6.785, 5.20, 24.3, 11.8, 2.32, 0.19, 0.88],
+        [6.49, 4.27, 29.4, 8.67, 2.29, 0.28, 0.99],
       ][i]
-      g.visible = t > 0.48 && t < 3.35
+      g.visible = t >= 0 && t < 4.55
       if (!g.visible) continue
-      const f = (i === 0 ? 11.2 : 14.6 + i) * dt
+      const f = (i === 0 ? 11.2 : 14.6 + i) * dt + i * 1.7
       g.position.set(
-        x + dt * v - (i === 2 ? 10 : 0) * (1 - smooth(0.46, 1.43, t)),
-        y + dt * (i === 3 ? 4.1 : 0.9) + 0.049 * Math.sin(f),
-        z + dt * (i === 3 ? 14 : 1.3),
+        x + dt * v - (i === 2 ? 8.4 : 0) * Math.min(0, dt) ** 2,
+        y + dt * 0.9 + 0.049 * Math.sin(f),
+        z + dt * 1.3,
       )
       g.rotation.set(0.38 - 0.16 * i, -0.15, roll + 0.08 * Math.sin(f), 'ZYX')
-      g.scale.setScalar(scale * smooth(0.5, i === 3 ? 1.32 : 0.99, t) * (1 - smooth(2.63, 3.35, t)))
+      // Keep physical size constant. Perspective alone changes apparent size.
+      g.scale.setScalar(scale)
       if (i !== 0 || !specialist) beat(i, 0.21 + (flap - 0.21) * Math.cos(f), 0.0075 * (1 - Math.cos(f)))
     }
-    const g = heroes[4]
+    const g = heroes[3]
     g.visible = !!s.study
     if (s.study) {
       g.position.copy(s.study)
       g.scale.setScalar(1.83)
       g.rotation.set(s.bank ?? 0.29, s.heading ?? -0.075, s.lift ?? 0.16, 'ZYX')
     }
-    specialist?.direct(s, s.study ? s.phase : (t - 1.48) * 12.2 + 1.61)
+    specialist?.direct(s, s.study ? s.phase : (t - 1.48) * 12.2 + 2.35)
   }
   pose.shadow = (renderer) => specialist?.shadow(renderer)
   pose.attachDetail = () => {
     specialist = starling(scene, kit)
     heroes[0].clear()
     specialist.attach(heroes[0])
-    specialist.attach(heroes[4])
+    specialist.attach(heroes[3])
   }
   if (kit.StarBody && kit.RoyalL) pose.attachDetail()
   return pose

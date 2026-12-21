@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { basin } from '../src/basin.js'
-import { score, frame } from '../src/camera.js'
+import { score, frame, origin } from '../src/camera.js'
 import { figures } from '../src/figures.js'
 import { flock } from '../src/flock.js'
 import { smooth } from '../src/common.js'
@@ -35,7 +35,7 @@ assert(
     coat.includes('skirt*.025*cos('),
 )
 observed.expandByVector(new V(0.041, 0, 0.025))
-assert.equal(heroes.length, 5)
+assert.equal(heroes.length, 4)
 assert.equal(cloud.count, 6144)
 function radius(mesh) {
   let r = 0
@@ -121,7 +121,7 @@ function params(rx) {
   return m.slice(1).map(Number)
 }
 const [base, gain] = params(
-  /floatsize=\(([.\d]+)\+phase.z\*([.\d]+)-[.\d]+\*part\)\*mix\(1\.,0?\.\d+,edge\)\*mix\(1\.,0?\.\d+,fan\);/,
+  /floatsize=\(([.\d]+)\+phase.z\*([.\d]+)-[.\d]+\*part\)\*mix\(1\.,0?\.\d+,edge\);/,
 )
 const [zClamp] = params(/p\.z=clamp\(p\.z,-[.\d]+,([.\d]+)\);/)
 const [translation] = params(/p\.z-=([.\d]+);/)
@@ -225,9 +225,32 @@ for (const t of [...samples].sort((a, b) => a - b)) {
     check('camera.hero', g.position.distanceTo(eye) - buffer - r, t, i + 1)
   })
 }
-// The cursor replaces the four scripted foreground flybys in this cut.
-assert.deepEqual(visible.slice(0, 4), [0, 0, 0, 0])
-assert(visible[4] > 0)
+// Test the interactive pass separately from the portrait reel.
+assert.deepEqual(visible.slice(0, 3), [0, 0, 0])
+assert(visible[3] > 0)
+const frusta = cameras.map((c) => {
+  frame(c, { cam: origin, movie: null, yaw: 0, pitch: 0, side: 0, zoom: 1 })
+  c.updateMatrixWorld()
+  return new T.Frustum().setFromProjectionMatrix(
+    new T.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse),
+  )
+})
+const sizes = []
+const flybys = heroes.slice(0, 3)
+for (let tick = 0; tick <= 5 * hz; tick++) {
+  const flight = tick / hz
+  pose({ flight, mode: 0 })
+  flybys.forEach((bird, i) => {
+    if (!tick) sizes.push(bird.scale.x)
+    assert.equal(bird.scale.x, sizes[i])
+    if (bird.visible) {
+      testPoint(bird.position, birdR * sizes[i], flight, i + 1)
+      return
+    }
+    const bounds = new T.Sphere(bird.position, birdR * sizes[i])
+    assert(frusta.every((f) => !f.intersectsSphere(bounds)), 'Flyby hidden in frame')
+  })
+}
 const pass =
   Object.values(minima).every((m) => m.gap > 0) && Object.values(guaranteed).every((v) => v > 0)
 const report = {

@@ -1,7 +1,7 @@
 import { pointer, press } from './gesture.js'
 import { smooth } from './common.js'
 import * as T from 'three'
-import { uni } from './common.js'
+import { uni, sunRadius } from './common.js'
 
 // The basin uses display-referred colors throughout. Preserve the black point
 // while bleeding a little amber from the hottest parts of the image into ink.
@@ -166,7 +166,7 @@ export function finishLens() {
         c=mix(c,close,.034);
         c=(c-.365)*1.065+.365;
         c+=vec3(.012,.012,.016);
-        c+=vec3(.57,.231,.045)*glow*(1.-c*.76)*sunset*(1.-mist*.93);
+        c+=vec3(.57,.231,.045)*glow*(1.+.39*strength)*(1.-c*.76)*sunset*(1.-mist*.93);
         c+=vec3(.027,.022,.017)*smoothstep(.6,.97,broad.r)*(1.-smoothstep(.01,.21,c.g));
         c-=vec3(.026,.016,.009)*(1.-smoothstep(.0,.326,v.y));
         if(strength>.0){
@@ -228,6 +228,18 @@ export function finishLens() {
   })
   screen.add(new T.Mesh(new T.PlaneGeometry(2, 2), m))
   return {
+    // Allocate the portrait pass and compile its shader after first paint.
+    // Only touch the offscreen buffers, never the canvas or the camera.
+    preparePortrait(renderer, scene, preview) {
+      const previous = renderer.getRenderTarget()
+      renderer.setRenderTarget(far)
+      renderer.clear()
+      renderer.setRenderTarget(film)
+      renderer.render(aperture, flat)
+      preview.layers.set(3)
+      renderer.render(scene, preview)
+      renderer.setRenderTarget(previous)
+    },
     resize(w, h) {
       resolution.set(w, h)
       far.setSize(Math.ceil(w * 0.38), Math.ceil(h * 0.38))
@@ -281,13 +293,13 @@ export function finishLens() {
           const depth = -projected.z
           projected.applyMatrix4(camera.projectionMatrix)
           center.set(projected.x * 0.5 + 0.5, projected.y * 0.5 + 0.5)
-          const inv = (2 * depth) / (0.154 + 0.018 * Math.min(1, uni.cut.value))
+          const inv = (2 * depth) / sunRadius
           scatter.uniforms.scale.value.set(
             inv / camera.projectionMatrix.elements[0],
             inv / camera.projectionMatrix.elements[5],
           )
           m.uniforms.strength.value =
-            uni.sunset.value ** 2 * (1 - uni.mist.value) * (0.17 + 0.375 * uni.cut.value)
+            uni.sunset.value ** 2 * (1 - uni.mist.value) * (0.17 + 0.49 * uni.cut.value)
           renderer.setRenderTarget(shaftMap)
           renderer.render(lightScreen, flat)
         }

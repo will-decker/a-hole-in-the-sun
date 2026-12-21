@@ -82,7 +82,7 @@ function disturbances() {
       const kick = h
         ? 0.421 + 0.226 * p.speed
         : 0.77 + 0.46 * Math.exp(-age * 3.6) + 0.22 * smooth(0.12, 0.79, age)
-      const rad = h ? 2.56 + p.speed * 0.87 : 3.26 + 0.78 * smooth(0.04, 0.98, age)
+      const rad = h ? 2.56 + p.speed * 0.87 : 2.63 + 0.47 * smooth(0.04, 0.98, age)
       const reach = min(rad, 0.9 + age * (h ? 34 : 18))
       const dx = p.x - p.fromX,
         dy = p.y - p.fromY,
@@ -311,7 +311,7 @@ export function murmuration() {
         // sides of the flock turn differently instead of inflating a circle.
         const sideway = 0.58 * sin(0.48 * Z + 0.24 * X + elapsed * 1.96) + 0.19
         const fast =
-          contact * (54 + 61 * temper[i]) * (1.19 - drift[q] * 0.418) * (0.99 + 0.66 * ripple)
+          contact * (54 + 61 * temper[i]) * (1.33 - drift[q] * 0.95) * (0.99 + 0.66 * ripple)
         const lead = drift[q] * 0.26
         fx += fast * (ax[q] - ay[q] * sideway + lead * clamp(ux[i] * 0.25, -1, 1))
         fy += fast * (ay[q] + ax[q] * sideway + 0.138 + lead * clamp(uy[i] * 0.31, -1, 1))
