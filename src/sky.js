@@ -83,9 +83,9 @@ void main(){
   float mask=1.-smoothstep(radius-edge,radius+edge,a);
   vec3 disc=climate(vec3(1.),mix(vec3(1.42,1.06,.41),vec3(1.05,.696,.24),smoothstep(0.,.19,a)));
   disc*=1.-.041*shelf-.014*fray.r*cloudWeight;
-  c=mix(c,disc,mask*(1.-.81*mist)*(1.-isMirror));
+  c=mix(c,disc,mask*(1.-.81*mist)*(1.-.26*isMirror));
   if(isMirror>.5)c*=climate(vec3(.91,.94,.96),vec3(.77,.62,.59));
-  if(mode>0.)c=mix(vec3(.855,.827,.782),vec3(.402,.44,.48),.42*cloud+e*.64)+haze*.22;
+  if(mode>0.)c=mix(vec3(.855,.827,.782),vec3(.402,.44,.48),.42*cloud*lit+e*.64)+haze*.22;
   if(mode>1.5)c=vec3(.066,.081,.102)+vec3(.078,.082,.096)*haze;
   gl_FragColor=vec4(tone(c),1.);
 }
@@ -162,32 +162,43 @@ export function landscape(scene) {
       const angle = (i / n) * tau,
         x = Math.sin(angle)
       const coast = Math.min(1, Math.abs(x) * 2.4)
+      // Keep valleys open behind the ring. Vary the distance to each
+      // ridge independently so the high orbit sees interlocking spurs.
+      const arc = angle + layer * 1.443
+      const spur =
+        9.8 * Math.sin(3 * arc) +
+        6.48 * Math.cos(7 * arc + 0.33) +
+        2.83 * Math.sin(17 * arc - 1.6) +
+        0.83 * noise[(i + 293) % n]
       const h = Math.max(
         0.46,
         0.52 +
           layer * 1.48 +
-          coast * (3.6 + layer * 3.19) +
+          coast * (3.31 + layer * 2.92 + 1.29 * Math.sin(6 * arc)) +
           (noise[i % n] + 0.7) * (0.36 + coast * 0.56),
       )
       for (let k = 0; k <= bands; k++) {
         const v = k / bands,
           j = i * (bands + 1) + k
         const r =
-          ds -
+          ds +
+          spur -
           (1 - v) * (7 + h * 1.2) +
           0.42 * noise[(i + 2 * k) % n] +
-          0.61 * Math.sin(37 * angle + layer)
-        const t = angle + (1 - v) * (0.035 * Math.sin(16 * angle + layer) + 0.0011 * noise[i % n])
+          1.17 * Math.sin(37 * angle + layer)
+        const t = angle + (1 - v) * (0.017 * Math.sin(16 * angle + layer) + 0.00061 * noise[i % n])
         const y =
           k === 0
             ? -4
             : Math.max(
                 0.08,
                 // Fixed rock outcrops break up the silhouette without more vertices.
-                (h + .46 * coast * (noise[(i + 47) % n] - noise[(i + 42) % n])) * Math.pow(v, 1.15) +
+                (h + 0.46 * coast * (noise[(i + 47) % n] - noise[(i + 42) % n])) *
+                  Math.pow(v, 1.15) +
                   v *
                     (1 - v) *
-                    (noise[(i + 3 * k) % n] * 1.74 + 0.87 * Math.sin(372 * angle + k * 1.64)),
+                    (noise[(i + 3 * k) % n] * 1.74 +
+                      0.48 * Math.sin(372 * angle + k * 1.64 + noise[i % n])),
               )
         positions.push(r * Math.sin(t), y, -r * Math.cos(t))
         uv.push(i / n, v)

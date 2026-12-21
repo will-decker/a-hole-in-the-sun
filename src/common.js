@@ -1,7 +1,10 @@
 import * as T from 'three'
 // Shared angular extent for the solar disc and its screen-space shafts.
 export const sunRadius = 0.154
-export const deckHeight = 0.40
+export const deckHeight = 0.4
+// Layer 0 is shared. The mirror needs only the distant flock silhouette.
+export const mirrorLayer = 1,
+  plumageLayer = 2
 export const V = T.Vector3,
   tau = 2 * Math.PI,
   mix = (a, b, t) => a + (b - a) * t,

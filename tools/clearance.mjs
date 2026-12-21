@@ -4,8 +4,9 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { basin } from '../src/basin.js'
-import { score, frame, origin } from '../src/camera.js'
-import { figures } from '../src/figures.js'
+import { centerZ, span } from '../src/waterline.js'
+import { score, frame, origin, joinFlight, diveStart } from '../src/camera.js'
+import { figures, flybyEnd, flybyRadius } from '../src/figures.js'
 import { flock } from '../src/flock.js'
 import { smooth } from '../src/common.js'
 
@@ -22,6 +23,20 @@ for (const name of ['architecture', 'figures', 'starling', 'wings']) {
   })
 }
 basin(scene, kit)
+// Read back the actual relief map. Check both curves, the water in the
+// aperture, and the joins between the lower flights and the waterline.
+const plan = scene.getObjectByName('Parapet').material.uniforms.plan.value.image
+function contact(x, z) {
+  const u = Math.floor((0.5 + x / span) * plan.width)
+  const v = Math.floor((0.5 + (z - centerZ) / span) * plan.height)
+  return plan.data[u + plan.width * v] > 0
+}
+assert(contact(0, 12) && contact(0, 0) && !contact(0, -1))
+for (const k of [-1, 1]) {
+  for (let x = 4.9; x < 8.5; x += 0.1) assert(contact(k * x, 0), 'Gap under the ring')
+  for (const x of [3.2, 4.45, 8.85, 16.4]) assert(!contact(x * k, 0))
+  assert(contact(11.5 * k, 1.5) && contact(17.25 * k, 1) && contact(24.5 * k, 3.8))
+}
 const stone = scene.children.filter((o) => o.isInstancedMesh)
 flock(scene, kit.Flock.geometry)
 const cloud = scene.getObjectByName('Murmuration')
@@ -89,8 +104,25 @@ for (const batch of stone) {
     const tr = new T.Matrix4()
     batch.getMatrixAt(i, tr)
     const box = g.boundingBox.clone().applyMatrix4(tr)
-    if (name !== 'Wedge') obstacles.push({ name, box })
-    else {
+    if (name !== 'Wedge') {
+      // Rotated bays fill only a fraction of a world-aligned box. Keep that
+      // broad bound for the flock and measure sphere clearance in bay axes.
+      const rotation = new T.Matrix4().extractRotation(tr)
+      const scale = new V().setFromMatrixScale(tr)
+      const center = g.boundingBox.getCenter(new V()).applyMatrix4(tr)
+      const half = g.boundingBox.getSize(new V()).multiply(scale).multiplyScalar(0.5)
+      const intoBay = rotation.transpose()
+      const relative = new V()
+      const distance = (point) => {
+        relative.subVectors(point, center).applyMatrix4(intoBay)
+        return Math.sqrt(
+          Math.max(0, Math.abs(relative.x) - half.x) ** 2 +
+            Math.max(0, Math.abs(relative.y) - half.y) ** 2 +
+            Math.max(0, Math.abs(relative.z) - half.z) ** 2,
+        )
+      }
+      obstacles.push({ name, box, distance })
+    } else {
       const m = tr.elements
       ry ??= m[13]
       assert(Math.hypot(m[12], m[13] - ry, m[14], m[2], m[6], m[8], m[9], m[10] - 1) < 1e-6)
@@ -170,6 +202,30 @@ for (const { name, box } of obstacles) {
   guaranteed[name] = Math.min(guaranteed[name] ?? Infinity, gap)
 }
 
+// Cover the terrain with tight boxes for the orbit, dive and flybys.
+// Assign each triangle once by its centre, but include all three corners
+// in the bounds so faces across tile borders are covered on both sides.
+const terrain = scene.getObjectByName('Cut banks').geometry
+const tiles = new Map()
+const face = new T.Triangle()
+const centroid = new V()
+for (let i = 0; i < terrain.index.count; i += 3) {
+  const { position } = terrain.attributes
+  const idx = terrain.index.array
+  face.a.fromBufferAttribute(position, idx[i])
+  face.b.fromBufferAttribute(position, idx[i + 1])
+  face.c.fromBufferAttribute(position, idx[i + 2])
+  assert(face.getArea() > 0, 'Degenerate triangle in the banks')
+  face.getMidpoint(centroid)
+  const key = Math.floor(centroid.x / 6) + ',' + Math.floor(centroid.z / 4)
+  if (!tiles.has(key)) tiles.set(key, new T.Box3())
+  tiles.get(key).expandByPoint(face.a).expandByPoint(face.b).expandByPoint(face.c)
+}
+assert(tiles.size > 0)
+for (const box of tiles.values()) {
+  obstacles.push({ name: 'terrain', box, distance: (p) => box.distanceToPoint(p) })
+}
+
 const near = Number(
   read('src/main.js')
     .toString()
@@ -196,7 +252,7 @@ function testPoint(p, r, t, id) {
   check(tag + '.Wedge', ringGap(p) - r, t, id)
   check(tag + '.water', p.y - r, t, id)
   check(tag + '.observer', observed.distanceToPoint(p) - r, t, id)
-  for (const { name, box } of obstacles) check(tag + '.' + name, box.distanceToPoint(p) - r, t, id)
+  for (const { name, distance } of obstacles) check(tag + '.' + name, distance(p) - r, t, id)
 }
 for (const t of [...samples].sort((a, b) => a - b)) {
   const s = score(t)
@@ -237,7 +293,7 @@ const frusta = cameras.map((c) => {
 })
 const sizes = []
 const flybys = heroes.slice(0, 3)
-for (let tick = 0; tick <= 5 * hz; tick++) {
+for (let tick = 0; tick <= (flybyEnd + 0.1) * hz; tick++) {
   const flight = tick / hz
   pose({ flight, mode: 0 })
   flybys.forEach((bird, i) => {
@@ -248,15 +304,164 @@ for (let tick = 0; tick <= 5 * hz; tick++) {
       return
     }
     const bounds = new T.Sphere(bird.position, birdR * sizes[i])
-    assert(frusta.every((f) => !f.intersectsSphere(bounds)), 'Flyby hidden in frame')
+    assert(
+      frusta.every((f) => !f.intersectsSphere(bounds)),
+      'Flyby hidden in frame',
+    )
   })
 }
+// At the end of the extended pass no wing (or reflected wing) may be
+// clipped by the time gate, including from a wide oblique viewpoint.
+const exitView = new T.PerspectiveCamera(42, 1, near, 355)
+const frustum = new T.Frustum()
+let exitViews = 0
+pose({ flight: flybyEnd - 1 / hz, mode: 0 })
+for (const aspect of [390 / 844, 16 / 9, 64 / 27, 32 / 9]) {
+  exitView.aspect = aspect
+  for (let j = 0; j <= 24; j++)
+    for (const pitch of [-0.055, 0.18, 0.5, 0.83]) {
+      for (const side of [0, 1])
+        for (const zoom of [0.71, 1, 1.9]) {
+          frame(exitView, {
+            cam: origin,
+            movie: null,
+            yaw: -0.725 + (j * 1.45) / 24,
+            pitch,
+            side,
+            zoom,
+          })
+          frustum.setFromProjectionMatrix(
+            new T.Matrix4().multiplyMatrices(
+              exitView.projectionMatrix,
+              exitView.matrixWorldInverse,
+            ),
+          )
+          for (const bird of flybys) {
+            const sphere = new T.Sphere(bird.position.clone(), birdR * bird.scale.x)
+            for (const sign of [1, -1]) {
+              sphere.center.y = sign * bird.position.y
+              assert(
+                !frustum.intersectsSphere(sphere),
+                'Flyby still visible at the end of the pass',
+              )
+            }
+          }
+          exitViews++
+        }
+    }
+}
+// Replaying during an exposed bank must not restart the visible birds.
+assert(flybyRadius >= birdR, 'Increase the flyby culling radius')
+const wideView = { cam: origin, movie: null, yaw: 0, pitch: 0, zoom: 0.71, side: 1 }
+exitView.aspect = 16 / 9
+frame(exitView, wideView)
+pose({ flight: 4.607, mode: 0 }, exitView)
+assert(flybys.some((g) => g.visible))
+assert.equal(pose.launch(exitView, 4.607, 0.23), 4.607)
+frame(exitView, { ...wideView, zoom: 1, side: 0 })
+assert.equal(pose.launch(exitView, 50, 0.23), 0.23)
+pose({ flight: 1.48, mode: 0 }, exitView)
+assert(flybys.every((g) => g.visible))
+// The nearest possible camera height is above the walkway. For higher
+// masonry include the full vertical span, independent of inclination.
+// Bound the intervals between samples by the maximum radial and arc travel.
+const orbit = { gap: Infinity, samples: 0 }
+const d0 = 43 / 1.9,
+  d1 = 43 / 0.71
+const margin = 0.15 + (d1 - d0) / 160 + (0.725 * d1) / 180
+const probe = new V()
+const banks = obstacles.filter(({ box }) => box.max.y > 1)
+for (let i = 0; i <= 180; i++) {
+  const yaw = -0.725 + (i * 1.45) / 180
+  for (let j = 0; j <= 80; j++) {
+    const range = d0 + ((d1 - d0) * j) / 80
+    probe.set(Math.sin(yaw) * range, 0, Math.cos(yaw) * range)
+    orbit.samples++
+    for (const { name, box, distance } of banks) {
+      probe.y = Math.max(box.min.y, Math.min(box.max.y, 1.29))
+      const gap = distance(probe) - margin
+      if (gap < orbit.gap) Object.assign(orbit, { gap, yaw, range, name })
+    }
+  }
+}
+assert(orbit.gap > 0, 'Orbit intersects a bank: ' + JSON.stringify(orbit))
+// Check the seams where an interactive dive joins and leaves the rail.
+// The eye must keep moving toward the arch, then return to the exact
+// viewing ray and field of view from which the user clicked.
+const dive = { starts: 0, samples: 0, observer: Infinity, stone: Infinity, maxStep: 0 }
+const view = new T.PerspectiveCamera(42, 16 / 9, near, 355)
+const point = new V()
+const track = []
+for (let tick = 0; tick < 15 * hz; tick++) {
+  const t = tick / hz
+  if (t < diveStart || (t >= 4.35 && t < 10.02)) continue
+  track.push([t, score(t).cam])
+}
+for (const zoom of [0.71, 1, 1.33, 1.62, 1.9])
+  for (const yaw of [-0.725, -0.44, 0, 0.44, 0.725]) {
+    for (const pitch of [-0.055, 0, 0.83])
+      for (const side of [0, 1]) {
+        frame(view, { cam: origin, movie: null, yaw, pitch, zoom, side })
+        const start = view.position.clone(),
+          look = view.quaternion.clone(),
+          fov = view.fov
+        const target = view.getWorldDirection(new V()).multiplyScalar(43).add(start)
+        const entry = {
+          cam: [...start.toArray(), ...target.toArray(), origin[6], 0],
+          sunset: 1,
+          mist: 0.09,
+          mode: 0,
+        }
+        for (const t of [diveStart, 15]) {
+          const state = score(t)
+          joinFlight(state, entry, t)
+          frame(view, state)
+          assert(
+            view.position.distanceTo(start) < 1e-6 &&
+              view.quaternion.angleTo(look) < 1e-6 &&
+              Math.abs(view.fov - fov) < 1e-6,
+          )
+        }
+        dive.starts++
+        let prev, lastTime
+        const obstaclesInPath = banks.filter(
+          ({ box }) =>
+            box.min.x <= Math.max(3, start.x + 0.3) &&
+            box.max.x >= Math.min(-4, start.x - 0.3) &&
+            box.min.z <= Math.max(44, start.z + 0.3) &&
+            box.max.z > 3,
+        )
+        for (const [t, cam] of track) {
+          const state = { cam: cam.slice(), sunset: 1, mist: 0.09, mode: 0 }
+          joinFlight(state, entry, t)
+          point.fromArray(state.cam)
+          dive.samples++
+          if (prev && t - lastTime < 0.02) {
+            if (t < 4.35) assert(point.z <= prev.z + 1e-6, 'Dive moved backward')
+            dive.maxStep = Math.max(dive.maxStep, point.distanceTo(prev))
+          }
+          prev ??= new V()
+          prev.copy(point)
+          lastTime = t
+          dive.observer = Math.min(dive.observer, observed.distanceToPoint(point) - 0.15)
+          dive.stone = Math.min(dive.stone, ringGap(point) - 0.15, point.y - 0.55)
+          if (point.z > 10 && Math.abs(point.x) > 12)
+            for (const o of obstaclesInPath)
+              dive.stone = Math.min(dive.stone, o.distance(point) - 0.15)
+        }
+      }
+  }
+assert(dive.observer > 0 && dive.stone > 0 && dive.maxStep < 0.55, JSON.stringify(dive))
 const pass =
   Object.values(minima).every((m) => m.gap > 0) && Object.values(guaranteed).every((v) => v > 0)
 const report = {
   pass,
   units: 'meters',
   stoneInstances: counts,
+  terrainTriangles: terrain.index.count / 3,
+  orbit,
+  exitViews,
+  dive,
   reel: {
     seconds: 15,
     hz,
@@ -279,8 +484,10 @@ const report = {
   scope: [
     'Positive values are conservative distances after subtracting the enclosing sphere of the camera near plane, bird or both.',
     'Reel and foreground birds sampled at 240 Hz with extra cut samples. Wings rotate inside a pivot sphere, and the observer box includes coat displacement.',
-    'Solid annulus encloses the ring. All other castings use individual world-space boxes. The flock guarantee uses monotone shader floors, depth and maximum wing scale, including interactive strokes.',
-    'Excludes contacts between birds, camera versus distant flock, joins between static parts, free camera moves and continuous collision detection between sample times. A failed bound requires inspection and is not proof of intersection.',
+    'Solid annulus encloses the ring. All other castings use individual oriented boxes for the flight paths and world bounds for the flock. The flock guarantee uses monotone shader floors, depth and maximum wing scale, including interactive strokes.',
+    'Exit checks include the reflected wing envelopes at the last visible tick. They span 390:844, 16:9, 64:27 and 32:9.',
+    'Orbit bounds cover the masonry and the rocky banks across the interactive zoom and azimuth range. The dive samples check rail joins at selected zoom, pitch, yaw and side combinations. Terrain tiles are tested against the camera and foreground birds only.',
+    'Excludes contacts between birds, camera versus distant flock, joins between static parts, nonstandard camera paths and continuous collision detection between sample times. A failed bound requires inspection and is not proof of intersection.',
   ],
 }
 mkdirSync(new URL('proof/', root), { recursive: true })

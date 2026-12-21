@@ -1,11 +1,11 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { V, clamp, smooth, mix, uni } from './common.js'
+import { V, clamp, smooth, mix, uni, plumageLayer } from './common.js'
 import { landscape } from './sky.js'
 import { basin } from './basin.js'
 import { flock } from './flock.js'
 import { figures } from './figures.js'
-import { score, slash, frame, origin, portrait } from './camera.js'
+import { score, slash, frame, origin, portrait, joinFlight, diveStart } from './camera.js'
 import { irisCut } from './gesture.js'
 import { Sound, track } from './sound.js'
 import './style.css'
@@ -153,7 +153,8 @@ function display(state, dt, offline = false) {
   uni.sunset.value = state.sunset
   const afternoon = 1 - state.sunset
   uni.sun.value.set(0.32 * afternoon, 7 / 43 + 0.166 * afternoon, -1).normalize()
-  pose(state)
+  pose(state, camera)
+  camera.layers.enable(plumageLayer)
   camera.layers.enable(3)
   renderer.info.reset()
   pose.shadow(renderer)
@@ -209,13 +210,14 @@ function onEclipse(e) {
   )
   return !!ray.ray.intersectPlane(plane, point) && Math.hypot(point.x, point.y - 11.91) <= 9.25
 }
-const diveStart = 1.62
 function dive() {
   if (waitForBird(dive)) return
   const dir = camera.getWorldDirection(new V()).multiplyScalar(43)
   entry = {
     ...s,
-    cam: [...camera.position.toArray(), ...dir.add(camera.position).toArray(), 41.8 / s.zoom, 0],
+    // Basin zoom moves the eye along its orbit. Preserve that lens as
+    // the dolly begins, including the portrait adjustment in frame().
+    cam: [...camera.position.toArray(), ...dir.add(camera.position).toArray(), origin[6], 0],
   }
   movie = diveStart
   run = performance.now() - 1000 * diveStart
@@ -223,11 +225,8 @@ function dive() {
 }
 function diveFrame(t) {
   const state = score(t)
+  joinFlight(state, entry, t)
   if (t < irisCut) {
-    const blend = smooth(diveStart, 2.55, t)
-    state.cam = state.cam.map((v, i) => mix(entry.cam[i], v, blend))
-    for (const key of ['sunset', 'mist']) state[key] = mix(entry[key], state[key], blend)
-    state.mode = entry.mode
     state.liveFlock = true
     state.clock = now + t - diveStart
     // Retain the visitor's wake while the camera moves through the gap.
@@ -296,7 +295,7 @@ function reset() {
 function demo() {
   use()
   elapsed = 0.45
-  fly = 0.45
+  fly = pose.launch(camera, fly, 0.45)
   auto = true
   birds.reset(now)
 }
@@ -314,7 +313,7 @@ function mark(e, first, hover = false) {
   if (!hover && !first && finger && !finger.tap && !finger.orbit && !finger.swept &&
       !sideKey && !goal.side && Math.abs(goal.yaw) < .18 && goal.zoom < 1.25 &&
       Math.hypot(dx, dy) < 10) {
-    if (fly > 4.6) fly = .23
+    if (fly > 4.6) fly = pose.launch(camera, fly, .23)
     finger.swept = true
   }
   birds.stroke(clamp(dx, -20, 20), clamp(dy, -20, 20), first, hover)

@@ -1,7 +1,7 @@
 import * as T from 'three'
-import { material, uni, smooth, tau } from './common.js'
+import { material, uni, smooth, tau, mirrorLayer, plumageLayer } from './common.js'
 import { murmuration, count } from './murmuration.js'
-// A second instanced mesh is used only on the flight through the ring.
+// A second instanced mesh resolves the closer views of the flock.
 // Distances and vertex displacements are measured about the same shoulder
 // origin as the 32-triangle GLB. All deformation remains purely rotational.
 function flybyGeometry() {
@@ -203,7 +203,7 @@ void main(){
   #ifdef FLYBY
     if(flyby<1. && speckle()+.5>=flyby)discard;
   #else
-    if(flyby>0. && speckle()+.5<flyby)discard;
+    if(isMirror<.5 && flyby>0. && speckle()+.5<flyby)discard;
   #endif
   vec3 c=climate(vec3(.048,.06,.071),vec3(.045,.029,.027))+vec3(.093,.067,.048)*shine;
   #ifdef FLYBY
@@ -213,7 +213,12 @@ void main(){
     float rim=pow(1.-abs(dot(N,V)),3.);
     float sky=sat(.49+.51*N.y);
     float glint=sat(dot(N,normalize(vec3(.65,.58,-.49))));
-    float strength=1.-smoothstep(7.,23.,distance(cameraPosition,w));
+    float range=distance(cameraPosition,w);
+    float strength=1.-smoothstep(7.,23.,range);
+    // At full zoom the nearest wing edges can span dozens of pixels.
+    // Open up the shadow detail slightly without losing the eclipse.
+    float nearBank=(1.-smoothstep(28.,45.,range))*smoothstep(13.,26.,range);
+    c+=nearBank*(vec3(.046,.051,.067)*sky+vec3(.146,.081,.034)*(glint*glint+.6*rim));
     c+=strength*(vec3(.029,.031,.042)*sky+vec3(.129,.065,.025)*(glint*glint+.65*rim));
   #endif
   c=extinction(c,w,.57);
@@ -254,6 +259,7 @@ export function flock(scene, geometry) {
     count,
   )
   close.name = 'Murmuration · Flyby'
+  close.layers.set(plumageLayer)
   close.frustumCulled = false
   close.visible = false
   scene.add(close)
@@ -298,12 +304,12 @@ export function flock(scene, geometry) {
       uni.dive.value = s.dive || 0
       uni.split.value = s.split
       uni.front.value = s.front
-      // Select by the rail camera's distance from the flock plane. Portrait
-      // cuts are separate shots. Compile this variant on the 5.4s warmup.
-      const near =
-        s.movie != null && s.cam && (!s.study || s.movie < 5.65) ? 1 - smooth(16, 29, s.cam[2]) : 0
+      // Use the denser wing fans for a close orbit as well as the camera
+      // rail. Measure range in the basin so an oblique view alone cannot
+      // switch detail. The portrait is a separate shot.
+      const near = s.study || !s.eye ? 0 : 1 - smooth(24.5, 28.6, Math.hypot(s.eye.x, s.eye.z))
       uni.flyby.value = near
-      mesh.visible = near < 1
+      mesh.layers.set(near < 1 ? 0 : mirrorLayer)
       close.visible = near > 0
       mesh.material.wireframe = close.material.wireframe = s.mode === 2
     },

@@ -149,6 +149,22 @@ export function score(t) {
     clock: t >= 10.02 ? t - 15 : t,
   }
 }
+export const diveStart = 1.62
+// Join an arbitrary basin view to the fixed flight, then return to that
+// same viewpoint. For a close start, shorten the part of the rail in
+// front of the arch instead of trucking back out to the original camera.
+export function joinFlight(state, entry, t) {
+  if (t >= irisCut && t < 10.02) return
+  const weight = t < irisCut ? 1 - smooth(diveStart, 2.55, t) : smooth(11.8, 14.86, t)
+  const cam = state.cam
+  const shorter = Math.max(0, origin[2] - entry.cam[2])
+  const offset = shorter * clamp(cam[2] / origin[2]) ** 1.32
+  cam[2] -= offset
+  cam[5] -= offset
+  for (let i = 0; i < cam.length; i++) cam[i] = mix(cam[i], entry.cam[i], weight)
+  for (const key of ['sunset', 'mist']) state[key] = mix(state[key], entry[key], weight)
+  state.mode = entry.mode
+}
 export function frame(cam, s) {
   let [x, y, z, tx, ty, tz, fov, roll] = s.cam
   if (s.movie === null && !s.study) {

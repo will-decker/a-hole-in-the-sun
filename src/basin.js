@@ -1,6 +1,9 @@
 import * as T from 'three'
+import { terraces, banks } from './terraces.js'
+import { waterline, reliefUV } from './waterline.js'
+import { shore } from './shore.js'
 import { finishLens } from './finish.js'
-import { V, uni, material, tau, random, deckHeight } from './common.js'
+import { V, uni, material, tau, random, deckHeight, mirrorLayer } from './common.js'
 
 // One periodic 6 m stone relief map, made once. A regular octaves-of-noise
 // texture alone loses the individual air pockets and chipped edges in close-up.
@@ -76,20 +79,48 @@ float glare(vec3 p, float width){
 `
 const stoneVertex = `
 varying vec3 w,n,local;
+varying vec2 grainAxis;
 varying float ao;
 void main(){
  mat4 tr=modelMatrix*instanceMatrix;
- w=(tr*vec4(position,1.)).xyz;
- n=normalize(mat3(tr)*normal);
+ vec3 basisScale=vec3(length(tr[0].xyz),length(tr[1].xyz),length(tr[2].xyz));
+ vec3 p=position;
+ #if defined(BLOCK) || defined(STEPS)
+   // Preserve the width of the bevel when stretching a casting.
+   vec3 corner=vec3(sign(p.x)*.925,p.y<-.24?-.48:0.,sign(p.z));
+   p=corner+(p-corner)/basisScale;
+ #endif
+ w=(tr*vec4(p,1.)).xyz;
+ n=normalize(mat3(tr)*(normal/(basisScale*basisScale)));
  ao=color.r;
  local=position;
+ grainAxis=tr[0].xz/basisScale.x;
  gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);
 }`
+// Low haze accumulates along horizontal paths. Attenuate it when
+// looking down, so the tide line remains legible in the overhead view.
+const lowMist = `
+float spray(vec3 p){
+ float d=distance(eye,p);
+ float altitude=max(0.,p.y);
+ float reach=d/(1.+.26*max(0.,abs(eye.y)-2.5));
+ float density=smoothstep(17.,86.,reach)*.86+.043;
+ return density*exp(-.57*altitude);
+}
+vec3 seaMist(vec3 c,vec3 p,float fog){
+ float d=distance(eye,p);
+ float veil=1.-exp(-(.00234+.028*mist*mist)*d);
+ vec3 low=air()+climate(vec3(.075),vec3(.056,.139,.149));
+ return mix(mix(c,air(),veil),low,clamp(fog,0.,.97));
+}
+`
 const stoneFrag =
+  lowMist +
   reflect +
   `
-uniform sampler2D relief;
+uniform sampler2D relief,plan;
 varying vec3 w,n,local;
+varying vec2 grainAxis;
 varying float ao;
 float hash21(vec2 p){
  vec3 p3=fract(p.xyx*vec3(.1031,.1030,.0973));
@@ -114,8 +145,11 @@ void main(){
  float occl=sqrt(max(.05,ao))*(.58+.42*smoothstep(.0,.61,w.y));
  vec2 uv=vec2(w.x+w.z,w.y);
  if(abs(N.y)>.72)uv=vec2(w.x+.13*w.y,w.z);
- #ifdef PIER
-   uv=w.xz;
+ #if defined(BLOCK) || defined(FLIGHT) || defined(WALL) || defined(STEPS) || defined(PIER)
+   // Project in the casting's own frame. A diagonal stretch along X+Z
+   // collapses the grain on a 45-degree return when the camera orbits.
+   vec2 along=vec2(dot(grainAxis,w.xz),dot(vec2(-grainAxis.y,grainAxis.x),w.xz));
+   uv=abs(N.y)>.64 ? along : vec2(abs(dot(N.xz,grainAxis))>.69 ? along.y : along.x,w.y);
  #endif
  #ifdef ARCH
    // A continuous grain on the cylindrical inner and outer formwork.
@@ -190,9 +224,15 @@ void main(){
    light+=.094*cut*interior;
  #endif
  #ifdef WALL
-   fill*=.43+.23*smoothstep(0.,8.,w.y);
-   light*=.64;
-   float flange=smoothstep(-.373,-.09,local.z);
+   fill*=.47+.21*smoothstep(0.,8.,w.y);
+   // Streaks beneath the coping and paired form ties across the ribs.
+   float tie=length(vec2((fract(local.x*1.25+.5)-.5)*.91,fract(w.y*.7+.23)-.5));
+   dark+=.14*exp(-sq(tie/.028))*smoothstep(.0,.9,w.y);
+   dark+=.093*exp(-abs(local.y-7.41)*2.7);
+   stain+=.225*smoothstep(.29,.79,stone.a+.43*(runs.a-.5))*exp(-abs(local.y-7.35)*.43);
+   bleach+=.092*smoothstep(.41,.81,runs.g)*smoothstep(.3,2.4,w.y);
+   light*=.38;
+   float flange=smoothstep(-.373,-.09,local.z-.036*(7.5-local.y));
    occl*=.75+.25*flange;
    rim+=.11*flange*max(.0,N.z);
    rim+=.51*exp(-abs(local.y-7.49)*16.);
@@ -217,19 +257,42 @@ void main(){
    dark+=.24*exp(-sq(holes/.034));
  #endif
  #ifdef STEPS
-   fill*=.36+.45*N.y;
-   float rise=fract(local.y*4.+.001);
-   dark+=.095*(1.-smoothstep(.0,.52,rise))*(1.-N.y);
-   dark+=.078*groove(fract(local.x*.58+.5)-.5,.012);
-   rim+=.085*smoothstep(.8,1.,rise);
-   light*=.68;
-   rim+=.24*max(.0,N.y)*smoothstep(.59,.96,fract(-local.z/.60));
-   dark+=exp(-abs(abs(local.x)-3.95)*24.)*.22;
-   rim+=.064*max(0.,N.y);
+   // Raking light picks out the exposed ends of the left flight.
+   float endFace=max(0.,N.z);
+   float warmEnd=max(0.,N.x)*(1.-smoothstep(23.96,24.06,abs(w.x)));
+   float rise=clamp(1.+local.y/.48,0.,1.);
+   fill*=.30+.33*max(0.,N.y)+.043*endFace;
+   light=.04*light+.71*warmEnd+.1*max(0.,N.y);
+   fill+=.22*smoothstep(4.,5.,w.y);
+   rim+=.22*max(0.,N.z)*step(4.,w.y)*step(w.x,0.);
+   dark+=.066*(1.-smoothstep(.0,.5,rise))*(1.-N.y);
+   dark+=.085*groove(fract((w.x+w.z*.68)*.83+.5)-.5,.011);
+   rim+=.124*smoothstep(.92,1.,rise)*(.42+warmEnd);
+ #endif
+ #ifdef BLOCK
+   float wetLine=smoothstep(.09,.56,w.y+.13*stone.r);
+   float lip=smoothstep(-.047,-.002,local.y);
+   float upper=smoothstep(2.6,6.4,w.y);
+   light*=.18+.26*upper;
+   fill*=mix(.38,.64,upper)*(.77+.23*wetLine);
+   fill+=.17*max(N.y,0.);
+   rim+=.075*lip+.17*max(0.,N.z)*upper*step(w.x,0.);
+   dark+=.065*groove(fract((w.x+w.z*.58)*.32+.5)-.5,.007);
+   dark+=.15*(1.-smoothstep(-.48,-.428,local.y));
+ #endif
+ #ifdef FLIGHT
+   float rise=fract(local.y*4.+.002);
+   float top=max(0.,N.y);
+   fill*=.37+.32*top;
+   light*=.32;
+   rim+=.086*top+.075*smoothstep(.8,.992,rise);
+   dark+=.105*(1.-smoothstep(.0,.61,rise))*(1.-top);
+   dark+=.061*groove(fract(w.z*.59+.5)-.5,.012);
  #endif
  #ifdef POST
    dark+=.21*(1.-smoothstep(.0,.63,w.y));
-   rim+=.09*max(.0,N.x);
+   fill*=.44; light*=.19;
+   rim+=.043*max(.0,N.x);
  #endif
  #ifdef PIER
    occl=.58+.42*sqrt(ao);
@@ -241,6 +304,15 @@ void main(){
  c*=1.-stain*vec3(.68,.83,.88);
  c+=sunny*rim;
  #ifdef PIER
+   if(N.y<.7){
+     float lip=exp(-abs(.33-w.y)*81.);
+     float lowLine=exp(-abs(.163-w.y+.047*stone.r)*43.);
+     c*=1.-.46*lip;
+     c+=sunny*(.05*lowLine+.022*lip);
+     c*=.35+.36*smoothstep(.07,.38,w.y-.045*grain.g);
+     c*=1.-.54*exp(-abs(fract((w.x+w.z)*.5+.5)-.5)*58.);
+     c+=sunny*.1*smoothstep(.35,.4,w.y);
+   }
    if(isMirror<.5&&N.y>.7){
      // The crown of a slab dries first. Water pools in the chipped margins
      // and gives each wet patch its own reflected silhouette.
@@ -257,7 +329,9 @@ void main(){
      float path=glare(w,.018+.009*pits.r+.009*(1.-pool));
      float roughGlare=glare(w,.068);
      float shadow=1.-.893*exp(-sq(w.x/(.16+.023*max(0.,w.z-12.))))*smoothstep(11.8,12.,w.z)*exp(-max(.0,w.z-12.)*.125);
-     c=mix(c*(.87+.19*slab),ref,wet);
+     float angle=smoothstep(.16,.57,normalize(eye-w).y);
+     c=mix(c*(.87+.19*slab),ref,wet*(1.-.54*angle));
+     c*=1.-angle*(.106+.12*pits.a);
      c+=.042*grit-.033*pool;
      c-=.04*exp(-abs(level-.534)*110.);
      float glint=(.77+.36*pool+.65*grit+.2*runs.g);
@@ -274,18 +348,39 @@ void main(){
      c+=sunny*exp(-abs(nearEdge.x-1.85)*1.17)*(.154+.19*path)*(.67+.61*pits.g)*step(0.,local.x);
    }
  #endif
- c=extinction(c,w,1.);
- #if defined(STEPS) || defined(WALL) || defined(POST)
-   float spray=(1.-smoothstep(.05,3.6,w.y+.42*(stone.a-.5)))*(.08+.47*smoothstep(33.,66.,distance(w,eye)));
-   c=mix(c,air()+vec3(.11,.14,.12),spray);
+ #if defined(STEPS) || defined(WALL) || defined(POST) || defined(FLIGHT) || defined(BLOCK)
+   // Read the same relief as the water. Sample outside the normal so
+   // recessed courses, passages and treads darken under the next cap.
+   vec2 at=${reliefUV}+N.xz*.00185;
+   float high=textureLod(plan,at,.6).r;
+   float mid=textureLod(plan,at+.0043*N.xz,2.2).r;
+   float height=(w.y*21.+84.)/255.;
+   float well=smoothstep(.012,.26,high-height);
+   float wallShade=smoothstep(.0,.19,mid-height);
+   c*=1.-.61*well;
+   c*=1.-.35*wallShade;
+   c+=sunny*.028*smoothstep(.4,.9,w.y)*smoothstep(.61,.9,N.y);
+   float drift=field(w.xz*vec2(.013,.048)+vec2(clock*.009,0.)).a;
+   float mistBand=spray(w)*(.67+.21*runs.a+.52*drift);
+   mistBand+=.14*smoothstep(22.,55.,distance(w,eye))*exp(-.327*w.y)*drift;
+   float wetStone=1.-smoothstep(.06,.65,w.y+.22*(stone.a-.5));
+   c*=1.-.43*wetStone;
+   c=seaMist(c,w,mistBand);
+ #else
+   c=extinction(c,w,1.);
  #endif
- if(mode>.5)c=extinction(vec3(.82,.785,.715)*occl*(.65+.42*light+.15*N.y+.04*N.z),w,.51);
+ if(mode>.5){
+   vec3 clay=vec3(.82,.785,.715)*occl*(.65+.42*light+.15*N.y+.04*N.z);
+   c=mix(clay,vec3(.788,.78,.761),1.-exp(-.0038*distance(eye,w))+spray(w)*.38);
+ }
  if(mode>1.5)c=vec3(.595,.62,.645)*(.61+.39*ao);
  gl_FragColor=vec4(tone(c),1.);
 }`
 const waterFrag =
+  lowMist +
   reflect +
   `
+uniform sampler2D plan;
 varying vec3 w;
 void main(){
  vec3 view=normalize(eye-w);
@@ -302,19 +397,42 @@ void main(){
  vec2 ripple=(a.ra+b.ra-1.)*.54+(f.ra-.5)*.54+(a.gg-.5)*.25+(shimmer.ar-.5)*.57;
  float face=ripple.y+.18*(b.g-.5);
  float channel=abs(w.x)-2.775;
- float shelter=smoothstep(0.,3.8,abs(channel))*smoothstep(1.2,11.,w.z);
- vec2 uv=mirrorUV(w)+ripple*vec2(.0058,.084)*(.18+.82*farFade)*(.55+.45*shelter);
+ vec2 coord=${reliefUV};
+ float zone=1.-smoothstep(.415,.496,max(abs(coord.x-.5),abs(coord.y-.5)));
+ float lip=textureLod(plan,coord+.00033*ripple,1.).r*zone;
+ float bankMass=textureLod(plan,coord,3.6).r*zone;
+ float bankShadow=textureLod(plan,coord+sun.xz*.027,4.9).r*zone;
+ float contact=smoothstep(.003,.21,lip);
+ float protection=smoothstep(.02,.39,bankMass);
+
+ float apron=smoothstep(-.22,.79,w.z);
+ float shelter=1.-apron*(1.-smoothstep(0.,3.8,abs(channel)));
+ vec2 uv=mirrorUV(w)+ripple*vec2(.0064,.066)*(.31+.69*farFade)*(.71+.29*shelter)*(1.-.45*protection);
  vec3 ref=texture2D(reflection,clamp(uv,.001,.999)).rgb;
- float fres=.18+.78*pow(1.-view.y,2.28);
- vec3 sea=climate(vec3(.077,.129,.154),vec3(.079,.048,.038));
+ float fres=.146+.805*pow(1.-view.y,2.76);
+ vec3 sea=climate(vec3(.077,.129,.154),vec3(.07,.064,.071));
  vec3 c=mix(sea,ref*vec3(1.,.956,.944),fres);
  c+=.037*(a.g-.5)+.042*(f.r-.5)+.041*(shimmer.a-.5);
- c*=.76+.105*shelter;
+ float current=.39*(a.a-.5)+.52*(b.r-.5);
+ // Crosswind breaks the long reflection up close, most noticeably on
+ // the exposed water behind the ring when looking down the channel.
+ float reach=smoothstep(.09,.52,view.y);
+ c*=1.+reach*(.16*(b.a-.5)+.14*(a.r-.5));
+ c*=.74+.121*shelter+current*.32;
+ float wash=exp(-max(0.,channel)*.91)*apron;
+ c=mix(c,sea,wash*(.62+.22*b.a));
+ c*=1.-.38*wash;
+ c*=mix(vec3(1.),vec3(.85,.962,1.),smoothstep(.08,.38,view.y));
  vec3 aurum=climate(vec3(.81,.835,.863),vec3(1.,.511,.134));
  float crest=smoothstep(.09,.45,face);
  float silver=smoothstep(.234,.49,face+.152*(shimmer.r-.5));
- float spec=glare(w,.124);
- c+=aurum*spec*(.086+.97*crest)*(.25+.95*cut);
+ // Low-angle sunlight can emerge to either side as the camera moves.
+ // The reflection render already accounts for the ring and moving flock.
+ float sunField=smoothstep(.46,.66,ref.g)*smoothstep(.68,.94,ref.r);
+ float spec=glare(w,.132);
+ float openSky=max(cut,sunField);
+ c+=aurum*spec*(.079+.89*crest)*(.2+.99*openSky);
+ c+=aurum*sunField*(.112+.73*silver+.35*crest)*sunset*(1.-mist);
  // Thin streaks of glancing sky away from the solar image.
  float streaks=smoothstep(.588,.85,shimmer.r*.48+f.a*.52+.24*(a.g-.5));
  c+=aurum*(.182*streaks+.135*silver)*(.34+.69*farFade);
@@ -330,50 +448,54 @@ void main(){
                          clamp(log2(39.*length(footprint)),0.,4.4));
  float shoal=.54*shelf.r+.25*silt.a+.17*silt.g+.09*a.r+.14*(shelf.g-.5)+.04*shimmer.a+.05*bank;
  float wrack=shoal+.59*(fragment.g-.5)+.16*(fragment.r-.5)-.09*shimmer.r;
- float nearby=smoothstep(.018,.115,view.y)*smoothstep(.54,.727,shoal);
+ float nearby=smoothstep(.018,.115,view.y)*smoothstep(.54,.727,shoal)*(1.-smoothstep(22.,55.,distanceToEye));
  float shallow=smoothstep(.67,.764,wrack)*nearby;
  float rim=exp(-sq((wrack-.744)*31.))*nearby;
  vec3 weed=climate(vec3(.086,.122,.124),vec3(.094,.063,.034));
  c=mix(c,weed+vec3(.14,.096,.037)*(fragment.r-.5),shallow*.88);
  c+=aurum*(.091+.34*silver+.62*max(0.,fragment.a-.49))*(rim+.24*shallow);
- // Shelter under the stone, stirred by wavelets parallel to each abutment.
- float along=abs(w.x);
- // Analytic reflection of the raised slab edge. Its projected width
- // follows the eye, including orbit and dive, without another mirror pass.
- float wall=channel*abs(eye.y)/max(.001,along-sign(w.x)*eye.x);
- float lip=1.-smoothstep(${deckHeight}-.04,${deckHeight}+.04,wall+.064*ripple.x);
- c=mix(c,vec3(.067,.057,.064)+.034*f.r,lip*.96*step(.0,w.z)*step(.0,channel));
- float foot=length(vec2(max(0.,abs(along-11.8)-3.56),max(0.,w.z-3.48)));
- c*=1.-.53*(1.-smoothstep(.0,2.5,channel))*smoothstep(-.18,.18,w.z);
- float shore=min(abs(channel)+max(0.,-w.z),foot+max(0.,-w.z-1.1));
- c*=1.-.68*exp(-shore*1.18);
- c+=aurum*(.057+.41*crest)*exp(-abs(shore-.126-.082*a.r)*24.);
- float post=length(vec2(along-21.87,w.z-13.75));
- float ring=fract(post*2.3-.185*clock+.15*f.a);
- c*=1.-.54*exp(-sq(post/.39));
- c+=aurum*.124*exp(-sq((ring-.28)*7.))*exp(-sq(post*.98));
- c=mix(air(),c,exp(-(.00066+.0206*mist*mist)*max(0.,distanceToEye-26.)));
- c+=vec3(.035,.031,.026)*sunset*exp(-sq((distanceToEye-43.)/7.));
+ // Shared contact shadows for the stepped banks, ring and causeway.
+ c*=1.-.43*smoothstep(.018,.39,bankShadow);
+ c*=1.-.34*apron*exp(-sq(max(channel,0.)/.37));
+ c*=1.-.46*protection;
+ c*=1.-.64*contact;
+ float line=exp(-sq((lip-.062+.024*ripple.y)*21.));
+ c+=aurum*line*(.041+.39*crest)*(.42+.63*a.g);
+ // A broken lap of reflected sky tracks the cut edges of the stones.
+ float curl=sin(61.*(bankMass+.025*f.r)+clock*2.27);
+ c+=aurum*.105*protection*pow(max(0.,curl),4.)*(.22+crest)*smoothstep(.27,.71,shimmer.a);
+ float angle=1.-smoothstep(.025,.33,view.y);
+ float veil=spray(w)*(.73+.23*a.a+.18*shimmer.r)*(.5+.5*angle);
+ c=seaMist(c,w,veil);
  if(mode>.5)c=mix(vec3(.61,.595,.575),ref,.43);
  if(mode>1.5)c=vec3(.072,.085,.107)+ref*.18;
  gl_FragColor=vec4(tone(mix(air(),c,smoothstep(.0,.027,view.y))),1.);
 }`
 export function basin(scene, kit) {
-  const relief = { value: castSurface() }
+  const relief = { value: castSurface() },
+    plan = { value: null }
   const lens = finishLens(),
     alternate = [],
     mirror = new T.PerspectiveCamera(),
     dst = new T.WebGLRenderTarget(960, 600, { depthBuffer: true })
+  mirror.layers.enable(mirrorLayer)
   uni.reflection.value = dst.texture
   function batch(name, kind, poses, mirrorX = false) {
     let geometry = kit[name].geometry
+    if (kind === 'WALL') {
+      // Batter the retaining ribs toward the base, preserving their
+      // crown. Bake into the mesh for matching bounds and water contacts.
+      geometry = geometry
+        .clone()
+        .applyMatrix4(new T.Matrix4().set(1, 0, 0, 0, 0, 1, 0, 0, 0, -0.036, 1, 0.27, 0, 0, 0, 1))
+    }
     if (mirrorX) {
       geometry = geometry.clone().scale(-1, 1, 1)
       const idx = geometry.index.array
       for (let j = 0; j < idx.length; j += 3) [idx[j], idx[j + 1]] = [idx[j + 1], idx[j]]
     }
     const mat = material(stoneVertex, stoneFrag, {
-      uniforms: { ...uni, relief },
+      uniforms: { ...uni, relief, plan },
       vertexColors: true,
       defines: { [kind]: 1 },
     })
@@ -398,43 +520,14 @@ export function basin(scene, kit) {
   )
   batch('Buttress', 'FOOT', [[0, 0, 0]])
   batch('Buttress', 'FOOT', [[0, 0, 0]], true)
-  const walls = [],
-    steps = [],
-    posts = [],
-    floor = []
-  for (let i = 0; i < 31; i++) for (let j = -1; j <= 1; j++) floor.push([j * 1.85, deckHeight, 2 * i + 1])
-  const pier = batch('Slab', 'PIER', floor)
-  for (const k of [-1, 1]) {
-    // Receding tide gates break into three progressively lower courses.
-    for (let i = 0; i < 13; i++) {
-      const r = i < 2 ? 0 : i < 4 ? 1 : i < 7 ? 2 : 3
-      walls.push([
-        k * (21.7 + r * 1.9),
-        -0.32,
-        14.1 - i * 8.12,
-        -k * Math.PI * 0.5,
-        0,
-        1,
-        0.86 - r * .16 + .038 * Math.cos(i * 2.1),
-        1,
-      ])
-    }
-    // Perpendicular landings expose the treads from the central causeway.
-    // Reuse the wall casting for a recessed parapet and terrace returns.
-    walls.push([k*22.48, -0.24, 14.1, -k*Math.PI/2, 0, 1.15, .98, 1])
-    for (let i = 0; i < 3; i++) {
-      const x = 18.9 + 2.1 * i, z = 9.3 - 16 * i
-      steps.push([x*k, -.12, z, 0, 0, .89, .68-.09*i, 1.13])
-      // A tall transverse stair descends toward the pool beside each flight.
-      steps.push([(x+.66)*k, -.06, z-1.95, -k*Math.PI/2, 0, .83, 1.21-.16*i, .61])
-      walls.push([(x+.48)*k, -.22, z-6.1, 0, 0, .99, .208-.028*i, 1.25])
-    }
-    walls.push([k*22.25, -.11, 10.19, 0, 0, .11, .37, 2.9])
-    posts.push([21.87*k,-.05,13.75,0,0,2.6,1.56,2.6])
+  const floor = []
+  for (let i = 0; i < 40; i++) {
+    for (let j = -1; j <= 1; j++) floor.push([j * 1.85, deckHeight, 2 * i + 1])
   }
-  batch('Wall', 'WALL', walls)
-  batch('Stair', 'STEPS', steps)
-  batch('Post', 'POST', posts)
+  batch('Slab', 'PIER', floor)
+  terraces(batch)
+  plan.value = waterline(alternate)
+  alternate.push(shore(scene, banks))
   const water = new T.Mesh(
     new T.PlaneGeometry(520, 520).rotateX(-Math.PI / 2),
     material(
@@ -442,6 +535,7 @@ export function basin(scene, kit) {
  varying vec3 w;
  void main(){w=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
       waterFrag,
+      { uniforms: { ...uni, plan } },
     ),
   )
   scene.add(water)
@@ -474,10 +568,10 @@ export function basin(scene, kit) {
       uni.isMirror.value = 1
       // Do not sample from a render target while writing to it.
       uni.reflection.value = null
-      water.visible = pier.visible = false
+      water.visible = false
       renderer.setRenderTarget(dst)
       renderer.render(scene, mirror)
-      water.visible = pier.visible = true
+      water.visible = true
       uni.isMirror.value = 0
       uni.reflection.value = dst.texture
       lens.draw(renderer, scene, camera)
