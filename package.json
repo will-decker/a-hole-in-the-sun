@@ -1,0 +1,21 @@
+{
+  "name": "a-hole-in-the-sun-eye-cut",
+  "version": "3.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5214",
+    "build": "vite build && node tools/pack.mjs",
+    "test": "node tools/clearance.mjs && node tools/inspect.mjs --controls",
+    "reel": "node tools/reel.mjs",
+    "verify": "node tools/inspect.mjs && node tools/inspect.mjs --perf",
+    "clearance": "node tools/clearance.mjs"
+  },
+  "dependencies": {
+    "three": "0.172.0"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0",
+    "vite": "6.4.6"
+  }
+}

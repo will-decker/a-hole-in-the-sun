@@ -1,0 +1,32 @@
+node_modules/
+dist/
+output/
+*.blend1
+*.blend2
+.DS_Store
+A Hole in the Sun - Eye Cut.html
+proof/*.mp4
+
+A Hole in the Sun - Eye Cut - project.zip
+/art/
+/proof/
+/Share/
+/*.zip
+/*.html
+!/index.html
+/*.md
+!/README.md
+/.impeccable/
+/.vercel/
+/A Hole in the Sun - Post kit/
+/tools/*
+!/tools/architecture.py
+!/tools/figures.py
+!/tools/starling.py
+!/tools/wings.py
+!/tools/pack.mjs
+!/tools/benchmark.mjs
+!/tools/inspect.mjs
+!/tools/clearance.mjs
+!/tools/check-dive.mjs
+!/tools/reel.mjs
