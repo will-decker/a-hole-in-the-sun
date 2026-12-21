@@ -324,8 +324,11 @@ void main(){
      float pool=smoothstep(.493,.555,level);
      float grit=(stone.g-.5)*.93+(pits.g-.5)*.76+(pits.b-.5)*.42;
      float wet=.11+.23*pool+.086*grit;
-     vec2 coord=mirrorUV(w)+(.017-.013*pool)*(pits.gb+stone.ga-1.);
-     vec3 ref=texture2D(reflection,clamp(coord,.001,.999)).rgb;
+     // Broader highlights on rough stone, a tighter reflection in puddles.
+     // Filter the reflected light independently of the slab texture.
+     vec2 coord=mirrorUV(w)+(.010-.007*pool)*(pits.ga+stone.ga-1.);
+     float spread=(.016-.011*pool)*float(textureSize(reflection,0).y);
+     vec3 ref=textureLod(reflection,clamp(coord,.001,.999),log2(max(1.,spread))).rgb;
      float path=glare(w,.018+.009*pits.r+.009*(1.-pool));
      float roughGlare=glare(w,.068);
      float shadow=1.-.893*exp(-sq(w.x/(.16+.023*max(0.,w.z-12.))))*smoothstep(11.8,12.,w.z)*exp(-max(.0,w.z-12.)*.125);
@@ -408,7 +411,11 @@ void main(){
  float apron=smoothstep(-.22,.79,w.z);
  float shelter=1.-apron*(1.-smoothstep(0.,3.8,abs(channel)));
  vec2 uv=mirrorUV(w)+ripple*vec2(.0064,.066)*(.31+.69*farFade)*(.71+.29*shelter)*(1.-.45*protection);
- vec3 ref=texture2D(reflection,clamp(uv,.001,.999)).rgb;
+ // Only the water reflects the causeway. The wet paving reads the same
+ // environment in RGB without seeing the joints between its own stones.
+ vec4 reflected=textureLod(reflection,clamp(uv,.001,.999),0.);
+ vec3 pierTint=climate(vec3(.156,.164,.168),vec3(.154,.096,.074));
+ vec3 ref=mix(pierTint,reflected.rgb,reflected.a);
  float fres=.146+.805*pow(1.-view.y,2.76);
  vec3 sea=climate(vec3(.077,.129,.154),vec3(.07,.064,.071));
  vec3 c=mix(sea,ref*vec3(1.,.956,.944),fres);
@@ -471,13 +478,41 @@ void main(){
  if(mode>1.5)c=vec3(.072,.085,.107)+ref*.18;
  gl_FragColor=vec4(tone(mix(air(),c,smoothstep(.0,.027,view.y))),1.);
 }`
+// A continuous silhouette in the mirror's alpha channel. Leave the colour
+// behind it intact for the wet stone, without rendering the scene twice.
+function reflectedPier(deck) {
+  deck.computeBoundingBox()
+  const size = deck.boundingBox.getSize(new V())
+  const shell = new T.Mesh(
+    new T.BoxGeometry(size.x, deckHeight, size.z),
+    new T.MeshBasicMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: T.CustomBlending,
+      blendSrc: T.ZeroFactor,
+      blendDst: T.OneFactor,
+      blendSrcAlpha: T.ZeroFactor,
+      blendDstAlpha: T.ZeroFactor,
+    }),
+  )
+  deck.boundingBox.getCenter(shell.position)
+  shell.position.y = deckHeight / 2
+  shell.layers.set(mirrorLayer)
+  shell.name = 'Pier silhouette'
+  return shell
+}
+
 export function basin(scene, kit) {
   const relief = { value: castSurface() },
     plan = { value: null }
   const lens = finishLens(),
     alternate = [],
     mirror = new T.PerspectiveCamera(),
-    dst = new T.WebGLRenderTarget(960, 600, { depthBuffer: true })
+    dst = new T.WebGLRenderTarget(960, 600, {
+      depthBuffer: true,
+      generateMipmaps: true,
+      minFilter: T.LinearMipmapLinearFilter,
+    })
   mirror.layers.enable(mirrorLayer)
   uni.reflection.value = dst.texture
   function batch(name, kind, poses, mirrorX = false) {
@@ -524,8 +559,9 @@ export function basin(scene, kit) {
   for (let i = 0; i < 40; i++) {
     for (let j = -1; j <= 1; j++) floor.push([j * 1.85, deckHeight, 2 * i + 1])
   }
-  batch('Slab', 'PIER', floor)
-  terraces(batch)
+  const deck = batch('Slab', 'PIER', floor)
+  const footing = terraces(batch)
+  scene.add(reflectedPier(deck))
   plan.value = waterline(alternate)
   alternate.push(shore(scene, banks))
   const water = new T.Mesh(
@@ -568,10 +604,10 @@ export function basin(scene, kit) {
       uni.isMirror.value = 1
       // Do not sample from a render target while writing to it.
       uni.reflection.value = null
-      water.visible = false
+      water.visible = deck.visible = footing.visible = false
       renderer.setRenderTarget(dst)
       renderer.render(scene, mirror)
-      water.visible = true
+      water.visible = deck.visible = footing.visible = true
       uni.isMirror.value = 0
       uni.reflection.value = dst.texture
       lens.draw(renderer, scene, camera)

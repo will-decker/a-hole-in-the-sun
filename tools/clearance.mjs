@@ -22,7 +22,33 @@ for (const name of ['architecture', 'figures', 'starling', 'wings']) {
     if (o.isMesh) kit[o.name] = o
   })
 }
-basin(scene, kit)
+const tide = basin(scene, kit)
+// The wet deck samples the water's mirror. If any individual slab or
+// footing enters that pass, its vertical faces flash across the paving.
+const deck = scene.getObjectByName('Slab')
+const footing = scene.getObjectByName('Footing')
+const silhouette = scene.getObjectByName('Pier silhouette')
+const views = []
+const probeRenderer = {
+  setRenderTarget() {},
+  render(world, camera) {
+    if (world !== scene) return
+    views.push(
+      [deck, footing, silhouette].filter((m) => m.visible && camera.layers.test(m.layers))
+        .map((m) => m.name),
+    )
+  },
+}
+tide.draw(probeRenderer, new T.PerspectiveCamera(), 0)
+assert.deepEqual(views, [['Pier silhouette'], ['Slab', 'Footing']])
+const mask = silhouette.material
+assert.equal(mask.blending, T.CustomBlending)
+assert.equal(mask.blendSrc, T.ZeroFactor)
+assert.equal(mask.blendDst, T.OneFactor)
+assert.equal(mask.blendSrcAlpha, T.ZeroFactor)
+assert.equal(mask.blendDstAlpha, T.ZeroFactor)
+assert.equal(mask.depthWrite, false)
+
 // Read back the actual relief map. Check both curves, the water in the
 // aperture, and the joins between the lower flights and the waterline.
 const plan = scene.getObjectByName('Parapet').material.uniforms.plan.value.image

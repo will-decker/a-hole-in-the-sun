@@ -74,17 +74,18 @@ function ringLanding(k, courses) {
 export function terraces(batch) {
   const walls = [],
     courses = [],
+    shoes = [],
     blocks = [],
     flights = [],
     posts = []
   // Exposed low shoes along the causeway and its head. The deck stands
   // proud of these wet courses at every viewpoint, including end-on.
   for (let j = 0; j < 3; j++) {
-    blocks.push([(j - 1) * 1.94, 0.172, -0.3, 0, 0, 1.045, 0.87, 0.33])
+    shoes.push([(j - 1) * 1.94, 0.172, -0.3, 0, 0, 1.045, 0.87, 0.33])
   }
   for (const k of [-1, 1]) {
     for (let j = 0; j < 12; j++) {
-      blocks.push([k * 2.746, 0.125, 3 + j * 6, 0, 0, 0.162, 0.83, 2.992])
+      shoes.push([k * 2.746, 0.125, 3 + j * 6, 0, 0, 0.162, 0.83, 2.992])
     }
   }
   for (const k of [-1, 1]) {
@@ -277,4 +278,7 @@ export function terraces(batch) {
   batch('Slab', 'BLOCK', blocks).name = 'Parapet'
   batch('Stair', 'FLIGHT', flights)
   batch('Post', 'POST', posts)
+  const footing = batch('Slab', 'BLOCK', shoes)
+  footing.name = 'Footing'
+  return footing
 }
