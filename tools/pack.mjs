@@ -45,5 +45,17 @@ for (const name of ['architecture', 'figures', 'starling', 'wings']) {
 }
 const hashed = 'assets/main-' + createHash('sha256').update(js).digest('hex').slice(0, 12) + '.js'
 write(dir + hashed, js)
+// Only the public demo sends page views. Keep the offline export, local
+// builds, previews and copies hosted by other people out of this data.
+const analytics = `<script>
+if (location.hostname === 'a-hole-in-the-sun.vercel.app') {
+  window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments) }
+  const script = document.createElement('script')
+  script.src = '/_vercel/insights/script.js'
+  script.async = true
+  document.head.appendChild(script)
+}
+</script>`
+html = html.replace('</body>', analytics + '\n</body>')
 write(dir + 'index.html', html.replace(script, hashed))
 unlinkSync(dir + script)
